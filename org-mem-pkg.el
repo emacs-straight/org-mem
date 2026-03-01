@@ -1,0 +1,2 @@
+;; Generated package description from org-mem.el  -*- mode: lisp-data; no-byte-compile: t; lexical-binding:t -*-
+(define-package "org-mem" "0.32.1.0.20260228.192902" "Fast info from a large number of Org file contents" '((emacs "29.1") (el-job "2.7.3") (llama "1.0") (truename-cache "0.3.2")) :commit "966c67407b4a9c8ca6376e12283adf1b9e4f91ee" :authors '(("Martin Edström" . "meedstrom@runbox.eu")) :maintainer '("Martin Edström" . "meedstrom@runbox.eu") :keywords '("text") :url "https://github.com/meedstrom/org-mem")
