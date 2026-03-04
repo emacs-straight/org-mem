@@ -19,7 +19,7 @@
 ;; URL:      https://github.com/meedstrom/org-mem
 ;; Created:  2025-03-15
 ;; Keywords: text
-;; Package-Version: 0.33.0
+;; Package-Version: 0.34.0
 ;; Package-Requires: ((emacs "29.1") (el-job "2.7.3") (llama "1.0") (truename-cache "0.3.2"))
 
 ;;; Commentary:
@@ -41,7 +41,7 @@
 ;;; Code:
 
 (define-obsolete-variable-alias 'org-mem--bump-int 'org-mem-internal-version "2026-01-27 (after 0.26.4)")
-(defconst org-mem-internal-version 41 "Not a version number, but bumped sometimes.")
+(defconst org-mem-internal-version 43 "Not a version number, but bumped sometimes.")
 
 (require 'cl-lib)
 (require 'subr-x)
@@ -52,16 +52,12 @@
 
 (defvar org-id-locations)
 (defvar org-id-track-globally)
-(defvar org-id-locations-file)
 (defvar org-id-extra-files)
 (defvar org-id-files)
 (defvar org-element-cache-persistent)
 (defvar org-inhibit-startup)
 (defvar org-agenda-files)
-(declare-function org-id-locations-load "org-id")
-(declare-function org-id-locations-save "org-id")
 (declare-function org-id-alist-to-hash "org-id")
-(declare-function org-id-hash-to-alist "org-id")
 (declare-function org-before-first-heading-p "org")
 (declare-function org-entry-beginning-position "org")
 (declare-function org-entry-end-position "org")
@@ -93,7 +89,7 @@ If so, the text would only be available from the first time that
   :type 'boolean
   :package-version '(org-mem . "0.2.0"))
 
-(defcustom org-mem-do-look-everywhere nil
+(defcustom org-mem-do-look-everywhere t
   "Whether to infer directories from as many sources as possible.
 
 This means that any Org file found amongst...
@@ -110,21 +106,20 @@ will scan.  They won\\='t be scanned recursively.
 
 If Org has not yet loaded, only `recentf-list' is used."
   :type 'boolean
-  :package-version '(org-mem . "0.32.0"))
+  :package-version '(org-mem . "0.34.0"))
 
-(defcustom org-mem-do-sync-with-org-id nil
-  "Whether to exchange data with `org-id-locations'.
+(defcustom org-mem-do-sync-with-org-id t
+  "Whether to add seen org-ids to `org-id-locations'.
 
 Benefits:
-- Org-mem gets to know about files from anywhere, so long as they
-  contain some ID and can thus be found in `org-id-locations'.
-- Help ensure that ID-links to somewhere inside `org-mem-watch-dirs'
-  always work, so they never trigger a fallback attempt to run
-  `org-id-update-id-locations' when clicked, which can take a while.
+- Help ensure that ID-links always work, so they never trigger a
+  fallback attempt to run `org-id-update-id-locations' when clicked,
+  which can take a while.
 
-No effect until after Org has loaded."
+This variable used to have an additional effect similar to
+`org-mem-do-look-everywhere', but not since 0.34.0."
   :type 'boolean
-  :package-version '(org-mem . "0.6.0"))
+  :package-version '(org-mem . "0.34.0"))
 
 (defcustom org-mem-watch-dirs nil
   "List of directories in which to look for Org files.
@@ -135,21 +130,19 @@ Exceptions:
 
 - Subdirectories starting with underscore or dot, such as \".emacs.d\".
   To check such a directory, add its full path explicitly,
-  or else rely on `org-mem-do-sync-with-org-id' as additional source.
+  or else rely on `org-mem-do-look-everywhere' as additional source.
 - Subdirectories that are symlinks.
 - Anything matching `org-mem-exclude'.
 - Any file not ending in one of `org-mem-suffixes'.
 
-Can be left at nil, if `org-mem-do-sync-with-org-id' is t.
+Can be left at nil, if `org-mem-do-look-everywhere' is t.
 Benefits of configuring this anyway:
 
-- Awareness of files that contain no ID at all.
-- React when new files appear in these directories.
-  - Useful if this Emacs session is not the only program
-    that may create, move or rename files.
+- React when sub-directories that contained no Org file suddenly do,
+  such as on renaming a sub-directory.
 
-Tip: If past misconfiguration has recorded duplicate IDs,
-try command \\[org-mem-forget-id-locations-recursively]."
+This option used to be more important, but less since 0.34.0 when
+`org-mem-do-look-everywhere' (introduced in 0.32.0) defaults to t."
   :type '(repeat directory)
   :package-version '(org-mem . "0.5.0"))
 
@@ -171,6 +164,8 @@ Aside from this variable, some filters are hard-coded:
   - Thus backups ending in ~, # or similar are excluded in any case,
     under the default setting for that variable
 - We exclude symlinks
+- For historical reasons, \"/.\" and \"/_\" are also hard-coded,
+  so removing them here has no effect for now
 
 Main reason to configure this is to prevent counting various kinds of
 \"back-up\" and \"auto-save\" files as duplicate ID locations,
@@ -178,7 +173,10 @@ especially such files appearing somewhere inside `org-mem-watch-dirs'.
 
 You can also speed up `org-mem-reset' a bit by excluding directories
 found inside `org-mem-watch-dirs' with a very large amount of files
-\(on the order of 100,000), such as the infamous \"node_modules\"."
+\(on the order of 100,000), such as the infamous \"node_modules\".
+
+A folder with many \"*/.git/\" repositories, such as \"/elpaca/\",
+can also be good to exclude."
   :type '(repeat string)
   :package-version '(org-mem . "0.32.0"))
 
@@ -335,33 +333,39 @@ Note: All tables cleared often, meant for memoizations."
 
 ;;; To find objects to operate on
 
+;; TODO: Add to context menu
 ;; This is the kind of thing I try not to have in org-mem, because look at all
 ;; the special-cases needed.  This one seems too useful to leave out, though.
-(defun org-mem-entry-at-point (&optional actually-file)
+(defun org-mem-entry-at-point (&optional actually-file interactive)
   "Return entry object near point in the current unmodified buffer.
 Only works if the buffer file has previously been scanned by org-mem.
 
 Optional argument ACTUALLY-FILE is for use in non-file-visiting
 buffers that presumably hold a copy of some file\\='s content,
-and then it should be the name of that file."
+and then it should be the name of that file.
+
+If INTERACTIVE, display the entry data using `org-mem-list-example'."
+  (interactive "i\np")
   (require 'org)
-  (when (buffer-modified-p)
-    (message "org-mem-entry-at-point: Results not guaranteed in a modified buffer"))
-  (unless (derived-mode-p 'org-mode)
-    (error "org-mem-entry-at-point: Buffer must be in org-mode"))
-  (let ((file (or actually-file (buffer-file-name (buffer-base-buffer))))
-        (id (org-entry-get nil "ID")))
-    (or (and id (org-mem-entry-by-id id))
-        (unless file
-          (error "org-mem-entry-at-point: Use in a file-visiting buffer or pass ACTUALLY-FILE"))
-        ;; May be better than `org-mem-entry-at-pos-in-file' if buffer modified.
-        (org-mem-entry-by-pseudo-id
-         (org-mem-parser--mk-id (file-attributes file)
-                                (buffer-substring (if (org-before-first-heading-p)
-                                                      (point-min)
-                                                    (org-entry-beginning-position))
-                                                  (org-entry-end-position))))
-        (org-mem-entry-at-pos-in-file (point) file))))
+  (if interactive
+      (org-mem-list-example (org-mem-entry-at-point actually-file))
+    (when (buffer-modified-p)
+      (message "org-mem-entry-at-point: Results not guaranteed in a modified buffer"))
+    (unless (derived-mode-p 'org-mode)
+      (error "org-mem-entry-at-point: Buffer must be in org-mode"))
+    (let ((file (or actually-file (buffer-file-name (buffer-base-buffer))))
+          (id (org-entry-get nil "ID")))
+      (or (and id (org-mem-entry-by-id id))
+          (unless file
+            (error "org-mem-entry-at-point: Use in a file-visiting buffer or pass ACTUALLY-FILE"))
+          ;; May be better than `org-mem-entry-at-pos-in-file' if buffer modified.
+          (org-mem-entry-by-pseudo-id
+           (org-mem-parser--mk-id (file-attributes file)
+                                  (buffer-substring (if (org-before-first-heading-p)
+                                                        (point-min)
+                                                      (org-entry-beginning-position))
+                                                    (org-entry-end-position))))
+          (org-mem-entry-at-pos-in-file (point) file)))))
 
 (defun org-mem-all-ids ()
   "All org-ids known to org-mem.
@@ -1370,7 +1374,6 @@ overrides a default message printed when `org-mem-do-cache-text' is t."
           (message nil)
           (redisplay))))))
 
-(defvar org-mem--caused-retry nil)
 (defun org-mem--finalize-full-scan (parse-results)
   "Handle PARSE-RESULTS from `org-mem--scan-full'."
   (run-hook-with-args 'org-mem-pre-full-scan-functions parse-results)
@@ -1381,16 +1384,15 @@ overrides a default message printed when `org-mem-do-cache-text' is t."
   (clrhash org-mem--truename<>entries)
   (clrhash org-mem--pseudo-id<>links)
   (setq org-mem--title-collisions nil)
-  (let ((bad-paths (cl-loop for (bad) in parse-results when bad collect bad))
-        problems)
-    (org-mem--invalidate-file-names bad-paths)
+  (let (problems)
     ;; Build tables.
     (with-current-buffer (get-buffer-create " *org-mem-fundamental-scratch*" t)
-      (cl-loop for (_ problem file-data entries links) in parse-results do
+      (cl-loop for (bad-path problem file-datum entries links) in parse-results do
+               (when bad-path (truename-cache-invalidate bad-path))
                (when problem (push problem problems))
-               (when file-data
-                 (puthash (car file-data) file-data org-mem--truename<>metadata)
-                 (run-hook-with-args 'org-mem--record-file-functions file-data))
+               (when file-datum
+                 (puthash (car file-datum) file-datum org-mem--truename<>metadata)
+                 (run-hook-with-args 'org-mem--record-file-functions file-datum))
                (dolist (entry entries)
                  (org-mem--record-entry entry)
                  (run-hook-with-args 'org-mem--record-entry-functions entry))
@@ -1426,11 +1428,6 @@ overrides a default message printed when `org-mem-do-cache-text' is t."
     ;; Other stuff.
     (while org-mem-initial-scan-hook
       (funcall (pop org-mem-initial-scan-hook)))
-    (when bad-paths
-      ;; Scan again, but guard against repeating forever.
-      (unless (seq-intersection bad-paths org-mem--caused-retry)
-        (setq org-mem--caused-retry (append bad-paths org-mem--caused-retry))
-        (org-mem--scan-full)))
     (when (and org-mem--title-collisions org-mem-do-warn-title-collisions)
       (message "Some IDs share title, see M-x org-mem-list-title-collisions"))
     (when problems
@@ -1479,7 +1476,7 @@ remove, it's easiest to wipe and re-build."
 
 (defun org-mem--maybe-snitch-to-org-id (entry)
   "Add applicable ENTRY data to `org-id-locations'.
-No-op if Org has not loaded."
+No-op if `org-mem-do-sync-with-org-id' is nil or Org has not loaded."
   (when (and org-mem-do-sync-with-org-id
              (org-mem-entry-id entry)
              (featurep 'org-id)
@@ -1488,17 +1485,16 @@ No-op if Org has not loaded."
              (org-mem-entry-file entry)
              org-id-locations)))
 
-;; This is non-essential, as org-id works as intended anyway,
-;; but other libraries may assume that `org-id-files' is kept up to date.
-(defun org-mem--reset-org-id-files (_)
+(defun org-mem--reset-org-id-files (&rest _)
   "Set `org-id-files' to reflect the set of files in `org-id-locations'.
-Or no-op, if `org-mem-do-sync-with-org-id' is nil."
+No-op if `org-mem-do-sync-with-org-id' is nil or Org has not loaded."
   (when (and org-mem-do-sync-with-org-id
              (featurep 'org-id)
              (org-mem--try-ensure-org-id-table-p))
     (setq org-id-files (delete-dups (hash-table-values org-id-locations)))))
 
 (add-hook 'org-mem-post-full-scan-functions #'org-mem--reset-org-id-files -10)
+(add-hook 'org-mem-post-targeted-scan-functions #'org-mem--reset-org-id-files -10)
 
 (defun org-mem--mk-work-vars ()
   "Make alist of variables needed by `org-mem-parser--parse-file'."
@@ -1549,19 +1545,6 @@ Or no-op, if `org-mem-do-sync-with-org-id' is nil."
 
 ;;; File discovery subroutines
 
-(defun org-mem--invalidate-file-names (bad-names)
-  "Scrub bad file names BAD-NAMES in the truename cache.
-If `org-mem-do-sync-with-org-id' t, also scrub `org-id-locations'."
-  (let ((invalidated (seq-mapcat #'truename-cache-invalidate bad-names)))
-    (when (and invalidated
-               org-mem-do-sync-with-org-id
-               (org-mem--try-ensure-org-id-table-p))
-      (setq org-id-locations
-            (org-id-alist-to-hash
-             (cl-loop for cell in (org-id-hash-to-alist org-id-locations)
-                      unless (member (car cell) invalidated)
-                      collect cell))))))
-
 (defun org-mem--try-ensure-org-id-table-p ()
   "Coerce `org-id-locations' into hash table form, return nil on fail."
   (require 'org-id)
@@ -1584,7 +1567,6 @@ For that, you may be looking for `org-mem-all-files'.
 
 Affected by user options:
 - `org-mem-watch-dirs'
-- `org-mem-do-sync-with-org-id'
 - `org-mem-do-look-everywhere'
 - `org-mem-suffixes'
 - `org-mem-exclude'"
@@ -1608,21 +1590,20 @@ Affected by user options:
                          (bound-and-true-p recentf-list)))
         (and org-mem-do-look-everywhere
              (featurep 'org)
-             (append (org-files-list)
-                     ;; Should've been a separate option
-                     (if (stringp (car org-agenda-text-search-extra-files))
-                         org-agenda-text-search-extra-files
-                       (cdr org-agenda-text-search-extra-files))))
-        (and (or org-mem-do-sync-with-org-id
-                 org-mem-do-look-everywhere)
+             (nconc (org-files-list)
+                    ;; Should've been a separate option
+                    (if (stringp (car org-agenda-text-search-extra-files))
+                        org-agenda-text-search-extra-files
+                      (cdr org-agenda-text-search-extra-files))))
+        (and org-mem-do-look-everywhere
              (featurep 'org-id)
-             (append (seq-filter #'stringp
+             org-id-track-globally
+             (nconc (seq-filter #'stringp
                                  ;; Should've been a separate option
                                  (if (symbolp org-id-extra-files)
                                      (symbol-value org-id-extra-files)
                                    org-id-extra-files))
-                     (and (org-mem--try-ensure-org-id-table-p)
-                          (hash-table-values org-id-locations))))))
+                     org-id-files))))
    when (and (string-match-p suffix-re (car cell))
              (not (string-match-p exclude-re (car cell))))
    collect cell))
@@ -1630,18 +1611,14 @@ Affected by user options:
 (defun org-mem--check-user-settings ()
   "Signal if user options are set to illegal or inefficient values."
   (unless (or org-mem-watch-dirs
-              org-mem-do-sync-with-org-id
               org-mem-do-look-everywhere)
     (user-error "At least one of these settings must be non-nil:
 `org-mem-watch-dirs'
-`org-mem-do-sync-with-org-id'
 `org-mem-do-look-everywhere'"))
   (unless (compiled-function-p (symbol-function #'org-mem--truenames-and-attrs))
     (display-warning 'org-mem "Org-mem will be very slow unless compiled"))
   (unless (compiled-function-p (symbol-function #'truename-cache-collect-files-and-attributes))
     (display-warning 'org-mem "Org-mem will be very slow unless truename-cache is compiled"))
-  (when (and org-mem-do-sync-with-org-id (featurep 'org-id) (not org-id-track-globally))
-    (user-error "If org-mem-do-sync-with-org-id is t, org-id-track-globally must be t as well"))
   (when (seq-find #'file-remote-p org-mem-watch-dirs)
     (user-error "Must not contain remote directories: org-mem-watch-dirs")))
 
@@ -1698,7 +1675,7 @@ BUFNAME defaults to \" *org-mem-scratch*\"."
 (defun org-mem-tip-if-empty ()
   "If tables empty, print a helpful message."
   (when (hash-table-empty-p org-mem--truename<>metadata)
-    (let ((msg (if org-mem-do-sync-with-org-id
+    (let ((msg (if org-mem-do-look-everywhere
                    (if (not (featurep 'org-id))
                        (if org-mem-watch-dirs
                            "org-mem: No files found in `org-mem-watch-dirs', and no org-ids because Org not loaded"
@@ -1737,52 +1714,6 @@ Old style was single list of 5 lists, representing all files combined:
    finally return (list badpaths fdata all-entries all-links problems)))
 
 
-;;; End-user tool
-
-(defun org-mem-forget-id-locations-recursively (dir)
-  "Remove all references in `org-id-locations' to any files under DIR.
-
-Note that if DIR descends from a member of `org-mem-watch-dirs',
-this action may make no practical impact unless you also add DIR to
-`org-mem-exclude'.
-This is because with `org-mem-do-sync-with-org-id' t, they simply get
-added again on next scan.
-
-Tip: In case of unsolvable problems, eval this to thoroughly wipe
-org-id-locations:
-
-\(progn
-  (delete-file org-id-locations-file)
-  (setq org-id-locations nil)
-  (setq org-id--locations-checksum nil)
-  (setq org-agenda-text-search-extra-files nil)
-  (setq org-id-files nil)
-  (setq org-id-extra-files nil))"
-  (interactive "DForget all IDs recursively in directory: ")
-  (require 'org-id)
-  (let ((files (org-mem--dir-files-recursive dir org-mem-suffixes nil)))
-    (when files
-      (setq files (append files (seq-keep #'truename-cache-get-p files)))
-      (message "Forgetting all IDs in directory %s..." dir)
-      (redisplay t)
-      (maphash (lambda (id file)
-                 (when (member file files)
-                   (remhash id org-mem--id<>entry)
-                   (remhash id org-id-locations)))
-               org-id-locations)
-      ;; Bonus, probably unnecessary
-      (dolist (file files)
-        (dolist (entry (gethash file org-mem--truename<>entries))
-          (remhash (org-mem-entry-pseudo-id entry)
-                   org-mem--pseudo-id<>links))
-        (remhash file org-mem--truename<>entries)
-        (remhash file org-mem--truename<>metadata))
-      (setq org-id-files (cl-nset-difference org-id-files files :test #'equal))
-      (org-id-locations-save)
-      (message "Forgetting all IDs in directory %s...done" dir)
-      (org-mem--scan-full))))
-
-
 (defmacro org-mem--def-whiny-alias (old new when removed-by)
   "Define function OLD as effectively an alias for NEW.
 Also, calling OLD will emit a deprecation warning the first time.
@@ -1793,7 +1724,7 @@ may be removed from the package."
        (declare (obsolete ,(cadr new) ,when))
        (unless checked-once
          (setq checked-once t)
-         (lwarn ,old :warning "Obsolete since %s, will be removed by %s; use `%s' instead. (Check your initfiles)"
+         (lwarn ,old :warning "Obsolete since %s, will be removed by %s; use `%s' instead. "
                 ,when ,removed-by ,new))
        (apply ,new args))))
 
