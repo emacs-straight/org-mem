@@ -19,7 +19,7 @@
 ;; URL:      https://github.com/meedstrom/org-mem
 ;; Created:  2025-03-15
 ;; Keywords: text
-;; Package-Version: 0.34.0
+;; Package-Version: 0.34.1
 ;; Package-Requires: ((emacs "29.1") (el-job "2.7.3") (llama "1.0") (truename-cache "0.3.2"))
 
 ;;; Commentary:
@@ -41,7 +41,7 @@
 ;;; Code:
 
 (define-obsolete-variable-alias 'org-mem--bump-int 'org-mem-internal-version "2026-01-27 (after 0.26.4)")
-(defconst org-mem-internal-version 43 "Not a version number, but bumped sometimes.")
+(defconst org-mem-internal-version 44 "Not a version number, but bumped sometimes.")
 
 (require 'cl-lib)
 (require 'subr-x)
@@ -94,11 +94,11 @@ If so, the text would only be available from the first time that
 
 This means that any Org file found amongst...
 
-- `recentf-list'
-- `org-agenda-text-search-extra-files'
-- `org-id-locations'
-- `org-id-extra-files'
-- `org-agenda-files'
+- variable `recentf-list'
+- variable `org-agenda-text-search-extra-files'
+- variable `org-id-locations'
+- variable `org-id-extra-files'
+- variable `org-agenda-files'
 - currently open Org buffers
 
 ... will have its directory added to the set of directories that org-mem
@@ -793,7 +793,7 @@ Combines `org-mem-entry-tags-local' and `org-mem-entry-tags-inherited'."
 (defun org-mem-entry-deadline (entry)
   "DEADLINE-timestamp of ENTRY, suitable for `iso8601-parse'.
 WARNING: If the timestamp is expressed as a diary-sexp,
-such as <%%\(memq (calendar-day-of-week date) \\='(1 2 3 4 5)))>,
+such as <%%(memq (calendar-day-of-week date) \\='(1 2 3 4 5)))>,
 this returns nil!"
   (with-memoization (org-mem--table 46 entry)
     (let ((ts (org-mem-entry-deadline-int entry)))
@@ -802,7 +802,7 @@ this returns nil!"
 (defun org-mem-entry-scheduled (entry)
   "SCHEDULED-timestamp of ENTRY, suitable for `iso8601-parse'.
 WARNING: If the timestamp is expressed as a diary-sexp,
-such as <%%\(memq (calendar-day-of-week date) \\='(1 2 3 4 5)))>,
+such as <%%(memq (calendar-day-of-week date) \\='(1 2 3 4 5)))>,
 this returns nil!"
   (with-memoization (org-mem--table 47 entry)
     (let ((ts (org-mem-entry-scheduled-int entry)))
@@ -1240,7 +1240,7 @@ See `org-mem-parser--mk-id'."
   (:method ((xx string)) (org-mem-file-id-strict xx)))
 
 (cl-defgeneric org-mem-title (file/entry)
-  "Heading title, or file title or basename of ENTRY/FILE.
+  "Heading title, or file title or basename of FILE/ENTRY.
 Like `org-mem-entry-title', this always returns a string."
   (:method ((xx org-mem-entry)) (org-mem-entry-title xx))
   (:method ((xx string)) (org-mem-file-title-or-basename xx)))
