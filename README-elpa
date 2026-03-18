@@ -52,12 +52,17 @@
   return a lot of results.  See examples of how to use them at section
   [Elisp API]!
 
-  See an example in detail by typing `M-x org-mem-list-example'.
+  Or see one example data object by typing `M-x org-mem-list-example'.
 
-  You do not even need to configure `org-mem-watch-dirs', if Org is
-  loaded.  Org-mem will guess where to look for Org files anyway!  That
-  is controlled by the user option `org-mem-do-look-everywhere' (default
-  t).
+        [!TIP] You usually do not even need to configure
+        `org-mem-watch-dirs'.  Org-mem will guess where to look
+        for Org files anyway!  That is controlled by the user
+        option `org-mem-do-look-everywhere' (default t).
+
+        If org-mem is to be used early after init, before anything
+        loads Org, it is helpful if your init enables recentf-mode
+        with a high `recentf-max-saved-items'.  If not, then you
+        may want to configure `org-mem-watch-dirs' after all.
 
 
 [Elisp API] <https://github.com/meedstrom/org-mem#elisp-api>
@@ -238,25 +243,7 @@
   └────
 
 
-7.3 Force an update
-───────────────────
-
-  If you want to force-update the cache in synchronous code, you should
-  now (since version 0.28.0) be able to do it like this.
-
-  ┌────
-  │ (org-mem-updater-update t)
-  └────
-
-  To do a full reset:
-
-  ┌────
-  │ (org-mem-reset t)
-  │ (org-mem-await "Manually resetting..." 60)
-  └────
-
-
-7.4 Entries and links
+7.3 Entries and links
 ─────────────────────
 
   We use two types of objects to help represent file contents:
@@ -264,7 +251,7 @@
   simplifications:
 
   • An `org-mem-link' object corresponds either to a proper Org link, or
-    to a citation fragment like `@key1' in `[cite:@key1;@key2;@key3]'.
+    to a citation fragment like `@key2' in `[cite:@key1;@key2;@key3]'.
 
     • Check which it is with `org-mem-link-citation-p'.
 
@@ -290,6 +277,24 @@
 
       That is hopefully intuitive.  Opinions on API design are very
       welcome!
+
+
+7.4 Force an update
+───────────────────
+
+  If you want to force-update the cache in synchronous code, you should
+  now (since version 0.28.0) be able to do it like this.
+
+  ┌────
+  │ (org-mem-updater-update t)
+  └────
+
+  To do a full reset:
+
+  ┌────
+  │ (org-mem-reset t)
+  │ (org-mem-await "Manually resetting..." 60)
+  └────
 
 
 7.5 Full list of functions
@@ -365,6 +370,22 @@
   • `org-mem-previous-entry'
   • `org-mem-roam-reflinks-to-entry'
 
+  Getters operating on a link object
+
+  • `org-mem-id-link-p'
+  • `org-mem-link-citation-p'
+  • `org-mem-link-description'
+  • `org-mem-link-entry'
+  • `org-mem-link-entry-pseudo-id'
+  • `org-mem-link-file'
+  • `org-mem-link-file-truename'
+  • `org-mem-link-nearby-id'
+  • `org-mem-link-pos'
+  • `org-mem-link-supplement'
+  • `org-mem-link-target'
+  • `org-mem-link-type'
+  • `org-mem-roam-reflink-p'
+
   Getters operating on a file name
 
   • `org-mem-entries-in-file' — Alias `org-mem-file-entries'
@@ -388,22 +409,6 @@
   • `org-mem-file-title-or-basename'
   • `org-mem-file-title-strict'
   • `org-mem-file-title-topmost'
-
-  Getters operating on a link object
-
-  • `org-mem-id-link-p'
-  • `org-mem-link-citation-p'
-  • `org-mem-link-description'
-  • `org-mem-link-entry'
-  • `org-mem-link-entry-pseudo-id'
-  • `org-mem-link-file'
-  • `org-mem-link-file-truename'
-  • `org-mem-link-nearby-id'
-  • `org-mem-link-pos'
-  • `org-mem-link-supplement'
-  • `org-mem-link-target'
-  • `org-mem-link-type'
-  • `org-mem-roam-reflink-p'
 
   Getters that return entries
 
